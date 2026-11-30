@@ -35,6 +35,7 @@ python main.py data/OpenSSH_2k.log --threshold 3 --window 5 --users 4
 | `--window` | T : fenêtre glissante, en minutes | 10 |
 | `--users` | K : noms d'utilisateurs distincts essayés par une même IP | 5 |
 | `--year` | année des logs (absente du format syslog) | 2025 |
+| `--json` | exporte les alertes au format JSON dans le fichier indiqué | (désactivé) |
 
 Génération du rapport (Markdown + graphiques) dans `reports/` :
 

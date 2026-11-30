@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ssh_guard.detectors import BruteForceDetector, CompromiseDetector, UserEnumerationDetector
 from ssh_guard.engine import DetectionEngine
+from ssh_guard.export import export_alerts_json
 from ssh_guard.parser import DEFAULT_YEAR, LogParser
 
 
@@ -26,6 +27,15 @@ def existing_file(value: str) -> Path:
     return path
 
 
+def output_file(value: str) -> Path:
+    path = Path(value)
+    if path.is_dir():
+        raise argparse.ArgumentTypeError(f"{value} est un dossier, pas un fichier")
+    if not path.parent.is_dir():
+        raise argparse.ArgumentTypeError(f"dossier inexistant : {path.parent}")
+    return path
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Détection de force brute dans des logs SSH.")
     parser.add_argument("logfile", type=existing_file, help="fichier de logs sshd à analyser")
@@ -37,6 +47,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         help="K : nombre de noms d'utilisateurs distincts (défaut : 5)")
     parser.add_argument("--year", type=positive_int, default=DEFAULT_YEAR,
                         help=f"année des logs, absente du format syslog (défaut : {DEFAULT_YEAR})")
+    parser.add_argument("--json", type=output_file, default=None, metavar="FICHIER",
+                        help="exporte les alertes au format JSON dans ce fichier")
     return parser
 
 
@@ -56,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     for a in alerts:
         print(f"[{a.severity.name:<8}] {a.rule:<19} {a.ip:<15} "
               f"{a.start:%d/%m %H:%M:%S} -> {a.end:%H:%M:%S}  n={a.count}  {a.description}")
+    if args.json is not None:
+        out = export_alerts_json(alerts, args.json, source=args.logfile.name)
+        print(f"\nAlertes exportées : {out}")
     return 0
 
 
