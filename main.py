@@ -7,6 +7,8 @@ from pathlib import Path
 from ssh_guard.detectors import BruteForceDetector, CompromiseDetector, UserEnumerationDetector
 from ssh_guard.engine import DetectionEngine
 from ssh_guard.export import export_alerts_json
+from ssh_guard.follow import follow_lines
+from ssh_guard.live import append_alert_jsonl, format_alert, process_stream
 from ssh_guard.parser import DEFAULT_YEAR, LogParser
 
 
@@ -17,6 +19,16 @@ def positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError(f"'{value}' n'est pas un entier") from None
     if number <= 0:
         raise argparse.ArgumentTypeError("la valeur doit être strictement positive")
+    return number
+
+
+def positive_float(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{value}' n'est pas un nombre") from None
+    if not 0 < number < float("inf"):   # rejette aussi nan et inf
+        raise argparse.ArgumentTypeError("la valeur doit être strictement positive et finie")
     return number
 
 
@@ -48,29 +60,79 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--year", type=positive_int, default=DEFAULT_YEAR,
                         help=f"année des logs, absente du format syslog (défaut : {DEFAULT_YEAR})")
     parser.add_argument("--json", type=output_file, default=None, metavar="FICHIER",
-                        help="exporte les alertes au format JSON dans ce fichier")
+                        help="exporte les alertes au format JSON dans ce fichier (mode lot)")
+    follow = parser.add_argument_group("suivi continu (équivalent de tail -f)")
+    follow.add_argument("--follow", action="store_true",
+                        help="suit le fichier en continu et affiche les alertes en temps réel "
+                             "(Ctrl+C pour arrêter)")
+    follow.add_argument("--from-start", action="store_true",
+                        help="avec --follow : rejoue d'abord tout le contenu existant "
+                             "(défaut : démarre à la fin du fichier)")
+    follow.add_argument("--poll-interval", type=positive_float, default=1.0, metavar="SECONDES",
+                        help="avec --follow : intervalle de scrutation (défaut : 1.0)")
+    follow.add_argument("--alerts-log", type=output_file, default=None, metavar="FICHIER",
+                        help="avec --follow : ajoute chaque alerte à ce fichier JSON Lines")
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_arg_parser().parse_args(argv)
-    log_parser = LogParser(args.logfile, year=args.year)
-    engine = DetectionEngine([
-        BruteForceDetector(args.threshold, args.window),
-        UserEnumerationDetector(args.users),
-        CompromiseDetector(args.threshold, args.window),
-    ])
+def run_batch(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine) -> None:
     alerts = engine.run(log_parser.parse())
     stats = log_parser.stats
     print(f"Lignes lues : {stats.lines_read} | reconnues : {stats.recognized} "
           f"| ignorées : {stats.ignored}")
     print(f"{len(alerts)} alerte(s)\n")
     for a in alerts:
-        print(f"[{a.severity.name:<8}] {a.rule:<19} {a.ip:<15} "
-              f"{a.start:%d/%m %H:%M:%S} -> {a.end:%H:%M:%S}  n={a.count}  {a.description}")
+        print(format_alert(a))
     if args.json is not None:
         out = export_alerts_json(alerts, args.json, source=args.logfile.name)
         print(f"\nAlertes exportées : {out}")
+
+
+def run_follow(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine) -> None:
+    def emit(alert) -> None:
+        print(format_alert(alert), flush=True)
+        if args.alerts_log is not None:
+            append_alert_jsonl(alert, args.alerts_log)
+
+    origin = "depuis le début du fichier" if args.from_start else "à partir de maintenant"
+    print(f"Suivi de {args.logfile} ({origin}). Ctrl+C pour arrêter.", flush=True)
+    lines = follow_lines(args.logfile, from_start=args.from_start,
+                         poll_interval=args.poll_interval)
+    try:
+        count = process_stream(lines, log_parser, engine, emit)
+    except KeyboardInterrupt:
+        count = None
+        print("\nArrêt demandé.")
+    finally:
+        lines.close()
+    stats = log_parser.stats
+    summary = (f"Lignes lues : {stats.lines_read} | reconnues : {stats.recognized} "
+               f"| ignorées : {stats.ignored}")
+    print(summary if count is None else f"{summary} | alertes : {count}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    arg_parser = build_arg_parser()
+    args = arg_parser.parse_args(argv)
+    if args.follow and args.json is not None:
+        arg_parser.error("--json (export en fin d'analyse) est incompatible avec --follow ; "
+                         "utilisez --alerts-log")
+    if not args.follow and (args.from_start or args.alerts_log is not None):
+        arg_parser.error("--from-start et --alerts-log nécessitent --follow")
+    if args.alerts_log is not None and args.alerts_log.resolve() == args.logfile.resolve():
+        arg_parser.error("--alerts-log ne peut pas être le fichier de logs analysé")
+
+    realtime = args.follow
+    log_parser = LogParser(args.logfile, year=args.year)
+    engine = DetectionEngine([
+        BruteForceDetector(args.threshold, args.window, realtime=realtime),
+        UserEnumerationDetector(args.users, realtime=realtime),
+        CompromiseDetector(args.threshold, args.window),
+    ])
+    if args.follow:
+        run_follow(args, log_parser, engine)
+    else:
+        run_batch(args, log_parser, engine)
     return 0
 
 

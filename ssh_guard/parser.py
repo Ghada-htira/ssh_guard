@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Iterable, Iterator, Optional
 
 from .models import EventType, LogEntry
 
@@ -85,6 +85,20 @@ class LogParser:
             return LogEntry(timestamp, ip, match.group("user"), event_type, line_number)
         return None
 
+    def parse_lines(self, lines: Iterable[str]) -> Iterator[LogEntry]:
+        """Générateur : analyse un flux de lignes quelconque (fichier, suivi en continu...).
+
+        Les compteurs sont cumulés (non remis à zéro). Les numéros de ligne sont
+        relatifs au flux reçu : en mode suivi sans --from-start, ils commencent à 1
+        à la première ligne nouvelle, pas au début du fichier.
+        """
+        for number, line in enumerate(lines, start=1):
+            self.stats.lines_read += 1
+            entry = self.parse_line(line, number)
+            if entry is not None:
+                self.stats.recognized += 1
+                yield entry
+
     def parse(self) -> Iterator[LogEntry]:
         """Générateur : lit le fichier ligne par ligne, sans le charger en mémoire.
 
@@ -92,9 +106,4 @@ class LogParser:
         """
         self.stats = ParserStats()
         with self.path.open("r", encoding="utf-8", errors="replace") as handle:
-            for number, line in enumerate(handle, start=1):
-                self.stats.lines_read += 1
-                entry = self.parse_line(line, number)
-                if entry is not None:
-                    self.stats.recognized += 1
-                    yield entry
+            yield from self.parse_lines(handle)
