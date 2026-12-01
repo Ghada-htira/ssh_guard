@@ -11,11 +11,16 @@ from .export import alert_to_dict
 from .parser import LogParser
 
 
-def format_alert(alert: Alert) -> str:
-    """Ligne d'affichage d'une alerte (mode lot et mode suivi)."""
-    return (f"[{alert.severity.name:<8}] {alert.rule:<19} {alert.ip:<15} "
+def format_alert(alert: Alert, country: str | None = None) -> str:
+    """Ligne d'affichage d'une alerte (mode lot et mode suivi).
+
+    `country` (code pays, « privée » ou « ? ») est ajouté en fin de ligne quand la
+    géolocalisation est activée.
+    """
+    line = (f"[{alert.severity.name:<8}] {alert.rule:<19} {alert.ip:<15} "
             f"{alert.start:%d/%m %H:%M:%S} -> {alert.end:%H:%M:%S}  "
             f"n={alert.count}  {alert.description}")
+    return line if country is None else f"{line}  [{country}]"
 
 
 def append_alert_jsonl(alert: Alert, path: Path) -> None:

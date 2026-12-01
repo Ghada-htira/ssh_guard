@@ -59,6 +59,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         help="K : nombre de noms d'utilisateurs distincts (défaut : 5)")
     parser.add_argument("--year", type=positive_int, default=DEFAULT_YEAR,
                         help=f"année des logs, absente du format syslog (défaut : {DEFAULT_YEAR})")
+    parser.add_argument("--geo", type=existing_file, default=None, metavar="BASE.mmdb",
+                        help="base GeoLite2 hors ligne : ajoute le pays de chaque IP aux alertes")
     parser.add_argument("--json", type=output_file, default=None, metavar="FICHIER",
                         help="exporte les alertes au format JSON dans ce fichier (mode lot)")
     follow = parser.add_argument_group("suivi continu (équivalent de tail -f)")
@@ -75,22 +77,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run_batch(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine) -> None:
+def _country(locator, ip: str) -> str | None:
+    return None if locator is None else locator.label(ip)
+
+
+def run_batch(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine,
+              locator=None) -> None:
     alerts = engine.run(log_parser.parse())
     stats = log_parser.stats
     print(f"Lignes lues : {stats.lines_read} | reconnues : {stats.recognized} "
           f"| ignorées : {stats.ignored}")
     print(f"{len(alerts)} alerte(s)\n")
     for a in alerts:
-        print(format_alert(a))
+        print(format_alert(a, _country(locator, a.ip)))
     if args.json is not None:
         out = export_alerts_json(alerts, args.json, source=args.logfile.name)
         print(f"\nAlertes exportées : {out}")
 
 
-def run_follow(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine) -> None:
+def run_follow(args: argparse.Namespace, log_parser: LogParser, engine: DetectionEngine,
+               locator=None) -> None:
     def emit(alert) -> None:
-        print(format_alert(alert), flush=True)
+        print(format_alert(alert, _country(locator, alert.ip)), flush=True)
         if args.alerts_log is not None:
             append_alert_jsonl(alert, args.alerts_log)
 
@@ -129,10 +137,23 @@ def main(argv: list[str] | None = None) -> int:
         UserEnumerationDetector(args.users, realtime=realtime),
         CompromiseDetector(args.threshold, args.window),
     ])
-    if args.follow:
-        run_follow(args, log_parser, engine)
-    else:
-        run_batch(args, log_parser, engine)
+    locator = None
+    if args.geo is not None:
+        try:
+            from ssh_guard.geo import GeoLocator   # import tardif : geoip2 reste optionnel
+            locator = GeoLocator(args.geo)
+        except ImportError:
+            arg_parser.error("--geo nécessite le paquet geoip2 : pip install geoip2")
+        except (OSError, ValueError, RuntimeError) as exc:
+            arg_parser.error(f"base GeoLite2 illisible ({args.geo}) : {exc}")
+    try:
+        if args.follow:
+            run_follow(args, log_parser, engine, locator)
+        else:
+            run_batch(args, log_parser, engine, locator)
+    finally:
+        if locator is not None:
+            locator.close()
     return 0
 
 
