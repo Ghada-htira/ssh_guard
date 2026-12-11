@@ -2,56 +2,45 @@
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 
-**ssh_guard** est un outil Python **défensif** d'analyse de journaux d'authentification
-`sshd`. Il repère les tentatives d'intrusion par force brute, signale les comptes
-potentiellement compromis, et produit un rapport exploitable par une équipe de sécurité.
-Il fonctionne sur un fichier complet ou en **suivi continu** (équivalent de `tail -f`),
-et n'effectue **aucune connexion réseau** : tout est analysé localement.
+**ssh_guard** is a defensive Python tool for analyzing `sshd` authentication logs. It detects brute-force attempts, flags potentially compromised accounts, and generates actionable reports for security teams.
 
-Le projet a été développé et validé sur le jeu de données public
-[Loghub SSH](https://github.com/logpai/loghub), des journaux réels et anonymisés d'un
-serveur SSH exposé sur Internet.
+It can analyze either a complete log file or monitor a growing file continuously (similar to `tail -f`). It makes **no network connections**: all analysis is performed locally.
 
-## Sommaire
+The project was developed and validated using the public [Loghub SSH dataset](https://github.com/logpai/loghub), which contains real, anonymized logs from an Internet-exposed SSH server.
 
-- [Fonctionnalités](#fonctionnalités)
+## Table of Contents
+
+- [Features](#features)
 - [Installation](#installation)
-- [Démarrage rapide](#démarrage-rapide)
-- [Règles de détection](#règles-de-détection)
-- [Référence de la ligne de commande](#référence-de-la-ligne-de-commande)
-- [Suivi continu](#suivi-continu)
-- [Rapport d'analyse](#rapport-danalyse)
-- [Comparaison avec un détecteur statistique](#comparaison-avec-un-détecteur-statistique)
-- [Géolocalisation des adresses IP](#géolocalisation-des-adresses-ip)
+- [Quick Start](#quick-start)
+- [Detection Rules](#detection-rules)
+- [Command-Line Reference](#command-line-reference)
+- [Continuous Monitoring](#continuous-monitoring)
+- [Analysis Report](#analysis-report)
+- [Comparison with a Statistical Detector](#comparison-with-a-statistical-detector)
+- [IP Geolocation](#ip-geolocation)
 - [Architecture](#architecture)
-- [Choix de conception](#choix-de-conception)
-- [Sécurité de l'outil](#sécurité-de-loutil)
-- [Tests et audit](#tests-et-audit)
-- [Limites et pistes d'amélioration](#limites-et-pistes-damélioration)
-- [Données, vie privée et licences](#données-vie-privée-et-licences)
+- [Design Decisions](#design-decisions)
+- [Tool Security](#tool-security)
+- [Tests and Security Audit](#tests-and-security-audit)
+- [Limitations and Future Improvements](#limitations-and-future-improvements)
+- [Data, Privacy, and Licenses](#data-privacy-and-licenses)
 
-## Fonctionnalités
+## Features
 
-- **Analyse robuste** : lecture ligne par ligne par un générateur (le fichier n'est jamais
-  chargé en mémoire), extraction par expressions régulières, compteurs de lignes lues,
-  reconnues et ignorées. Les lignes mal formées ou non pertinentes n'interrompent jamais
-  l'analyse.
-- **Trois règles de détection** extensibles : force brute, énumération de comptes,
-  compromission possible. Seuils configurables en ligne de commande.
-- **Fenêtre glissante efficace** : une `deque` par adresse IP, coût linéaire en nombre
-  d'événements.
-- **Mode lot et mode flux** : la même logique de détection sert à l'analyse d'un fichier
-  complet et au suivi d'un fichier en croissance, avec alertes en temps réel.
-- **Rapport automatique** en Markdown : résumé chiffré, empreinte SHA-256 du fichier
-  analysé, alertes par sévérité, graphiques, recommandations de remédiation.
-- **Exports** : alertes au format JSON, ou ajoutées au fil de l'eau à un fichier JSON Lines.
-- **Détecteur statistique optionnel** (IsolationForest) comparé aux règles fixes.
-- **Géolocalisation hors ligne** des adresses IP avec une base MaxMind GeoLite2.
-- **Une centaine de tests automatisés** (pytest) et un audit de sécurité statique (bandit).
+- **Robust log parsing:** Reads files line by line using a generator (the entire file is never loaded into memory), extracts events with regular expressions, and tracks the number of lines read, recognized, and ignored. Malformed or irrelevant lines never interrupt the analysis.
+- **Three extensible detection rules:** Brute force, user enumeration, and possible account compromise. Thresholds can be configured through command-line options.
+- **Efficient sliding window:** Uses one `deque` per IP address, with linear time complexity relative to the number of events.
+- **Batch and streaming modes:** The same detection logic is used to analyze a complete file or monitor a growing file, with real-time alerts.
+- **Automatic Markdown reports:** Includes numerical summaries, the SHA-256 fingerprint of the analyzed file, severity-ranked alerts, charts, and remediation recommendations.
+- **Exports:** Alerts can be exported as JSON or appended continuously to a JSON Lines file.
+- **Optional statistical detector:** Uses IsolationForest and compares its results with fixed detection rules.
+- **Offline IP geolocation:** Uses a MaxMind GeoLite2 database.
+- **Automated testing and static security analysis:** Around one hundred pytest tests and a Bandit security audit.
 
 ## Installation
 
-Python 3.10 ou plus récent est requis.
+Python 3.10 or later is required.
 
 ```bash
 git clone https://github.com/Ghada-htira/ssh_guard.git
@@ -59,7 +48,7 @@ cd ssh_guard
 python -m venv .venv
 ```
 
-Activation de l'environnement virtuel :
+Activate the virtual environment:
 
 ```powershell
 # Windows (PowerShell)
@@ -71,256 +60,205 @@ Activation de l'environnement virtuel :
 source .venv/bin/activate
 ```
 
-Puis :
+Then install the dependencies:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-**Données.** Aucun journal n'est fourni avec le dépôt. Téléchargez par exemple
-`OpenSSH_2k.log` (environ 2 000 lignes) depuis le dossier `SSH` du dépôt
-[Loghub](https://github.com/logpai/loghub) et placez-le dans `data/`. Tout fichier au
-format syslog d'`sshd` convient.
+**Dataset.** No log files are included in this repository. For example, download `OpenSSH_2k.log` (approximately 2,000 lines) from the `SSH` directory of the [Loghub repository](https://github.com/logpai/loghub) and place it in `data/`. Any `sshd` syslog-formatted file can be used.
 
-## Démarrage rapide
+## Quick Start
 
 ```bash
 python main.py data/OpenSSH_2k.log
 ```
 
-Sortie (extrait, sur le jeu `OpenSSH_2k.log`) :
+Example output (excerpt from the `OpenSSH_2k.log` dataset):
 
 ```text
-Lignes lues : 2001 | reconnues : 633 | ignorées : 1368
-14 alerte(s)
+Lines read: 2001 | recognized: 633 | ignored: 1368
+14 alert(s)
 
-[HIGH    ] BRUTE_FORCE         112.95.230.3    10/12 07:27:52 -> 07:28:51  n=26  26 échecs d'authentification (seuil 5 en 10 min)
-[HIGH    ] USER_ENUMERATION    103.99.0.122    10/12 09:11:20 -> 11:04:45  n=81  19 noms d'utilisateurs distincts essayés (seuil 5)
-[HIGH    ] BRUTE_FORCE         183.62.140.253  10/12 10:54:29 -> 11:04:43  n=286  286 échecs d'authentification (seuil 5 en 10 min)
+[HIGH    ] BRUTE_FORCE         112.95.230.3    10/12 07:27:52 -> 07:28:51  n=26  26 authentication failures (threshold: 5 in 10 min)
+[HIGH    ] USER_ENUMERATION    103.99.0.122    10/12 09:11:20 -> 11:04:45  n=81  19 distinct usernames attempted (threshold: 5)
+[HIGH    ] BRUTE_FORCE         183.62.140.253  10/12 10:54:29 -> 11:04:43  n=286  286 authentication failures (threshold: 5 in 10 min)
 ```
 
-Chaque ligne indique la sévérité, la règle, l'adresse IP, la période concernée, le nombre
-d'événements et une description. Les alertes sont triées par sévérité décroissante, puis
-par date.
+Each line displays the severity, detection rule, IP address, relevant time period, number of events, and a description. Alerts are sorted by descending severity and then by date.
 
-Quelques variantes :
+Other examples:
 
 ```bash
-# Seuils plus sensibles : 3 échecs en 5 minutes, 4 noms d'utilisateurs distincts
+# More sensitive thresholds: 3 failures in 5 minutes, 4 distinct usernames
 python main.py data/OpenSSH_2k.log --threshold 3 --window 5 --users 4
 
-# Export des alertes au format JSON
+# Export alerts as JSON
 python main.py data/OpenSSH_2k.log --json reports/alerts.json
 
-# Génération du rapport complet (Markdown + graphiques) dans reports/
+# Generate the full report (Markdown + charts) in reports/
 python report.py data/OpenSSH_2k.log
 ```
 
-## Règles de détection
+## Detection Rules
 
-Les trois règles partagent les paramètres **N** (`--threshold`), **T** (`--window`, en
-minutes) et **K** (`--users`).
+All three rules share the following parameters: **N** (`--threshold`), **T** (`--window`, in minutes), and **K** (`--users`).
 
-| Règle | Se déclenche quand… | Sévérité |
+| Rule | Trigger condition | Severity |
 |---|---|---|
-| `BRUTE_FORCE` | une même IP cumule au moins **N** échecs d'authentification dans une fenêtre glissante de **T** minutes | `MEDIUM`, puis `HIGH` à partir de 3 × N échecs |
-| `USER_ENUMERATION` | une même IP essaie au moins **K** noms d'utilisateurs distincts | `MEDIUM`, puis `HIGH` à partir de 3 × K noms |
-| `POSSIBLE_COMPROMISE` | une connexion réussie provient d'une IP qui venait d'enchaîner au moins **N** échecs dans les **T** minutes précédentes | `CRITICAL` |
+| `BRUTE_FORCE` | The same IP address accumulates at least **N** authentication failures within a sliding window of **T** minutes. | `MEDIUM`, then `HIGH` at 3 × N failures |
+| `USER_ENUMERATION` | The same IP address attempts at least **K** distinct usernames. | `MEDIUM`, then `HIGH` at 3 × K usernames |
+| `POSSIBLE_COMPROMISE` | A successful login comes from an IP address that had just accumulated at least **N** failures during the previous **T** minutes. | `CRITICAL` |
 
-Précisions de comportement :
+Behavioral details:
 
-- **Fenêtre inclusive.** Deux échecs espacés d'exactement T minutes comptent dans la même
-  fenêtre.
-- **Une alerte par épisode.** Tant qu'une IP reste au-dessus du seuil, l'alerte est
-  étendue (fin et nombre d'événements mis à jour) au lieu d'être répétée. Une nouvelle
-  alerte n'apparaît qu'après une pause qui fait redescendre l'IP sous le seuil.
-- **Énumération sans fenêtre.** Elle compte les noms distincts sur toute la période
-  analysée. Les lignes `Invalid user` y sont incluses : un ensemble de noms ne double pas
-  le comptage.
-- **Compromission.** Après l'alerte, les échecs de l'IP sont effacés pour ne pas alerter
-  une seconde fois sur les mêmes événements.
+- **Inclusive time window:** Two failures exactly T minutes apart are considered part of the same window.
+- **One alert per episode:** While an IP remains above the threshold, the existing alert is updated (end time and event count) instead of generating repeated alerts. A new alert is generated only after a pause causes the IP to fall below the threshold.
+- **Enumeration has no time window:** Distinct usernames are counted over the entire analyzed period. `Invalid user` entries are included, and a username is never counted twice.
+- **Possible compromise:** After the alert is generated, the IP's previous failures are cleared to prevent the same events from triggering another alert.
 
-### Événements reconnus
+### Recognized Events
 
-| Type | Motif dans le journal | Compté comme échec |
+| Type | Log pattern | Counted as a failure |
 |---|---|---|
-| `FAILED_PASSWORD` | `Failed password for <user> from <ip>` | oui |
-| `FAILED_PASSWORD_INVALID_USER` | `Failed password for invalid user <user> from <ip>` | oui |
-| `ACCEPTED` | `Accepted <méthode> for <user> from <ip>` | non |
-| `INVALID_USER` | `Invalid user <user> from <ip>` | non |
-| `MAX_AUTH_EXCEEDED` | `maximum authentication attempts exceeded for ...` | non |
+| `FAILED_PASSWORD` | `Failed password for <user> from <ip>` | Yes |
+| `FAILED_PASSWORD_INVALID_USER` | `Failed password for invalid user <user> from <ip>` | Yes |
+| `ACCEPTED` | `Accepted <method> for <user> from <ip>` | No |
+| `INVALID_USER` | `Invalid user <user> from <ip>` | No |
+| `MAX_AUTH_EXCEEDED` | `maximum authentication attempts exceeded for ...` | No |
 
-`INVALID_USER` n'est volontairement pas compté comme un échec : cette ligne accompagne
-souvent un `Failed password for invalid user` et doublerait le comptage.
+`INVALID_USER` is intentionally not counted as a failure: this line often accompanies `Failed password for invalid user` and counting both would duplicate the event.
 
-### Lignes ignorées
+### Ignored Lines
 
-Sur le jeu `OpenSSH_2k.log`, 1 368 lignes sur 2 001 ne sont pas retenues. Ce sont pour
-l'essentiel des échos ou des événements sans valeur propre pour la détection :
+In the `OpenSSH_2k.log` dataset, 1,368 of the 2,001 lines are ignored. Most are duplicate messages or events that do not provide useful information for detection:
 
-| Motif | Raison de l'exclusion |
+| Pattern | Reason for exclusion |
 |---|---|
-| `pam_unix(sshd:auth): authentication failure`, `check pass; user unknown` | écho PAM de chaque échec : les compter doublerait les échecs |
-| `input_userauth_request: invalid user ...` | doublon de lignes déjà analysées |
-| `Received disconnect`, `Connection closed`, `Did not receive identification string` | événements de connexion, pas de résultat d'authentification |
-| `PAM N more authentication failures`, `ignoring max retries` | lignes de synthèse : doublon des échecs déjà comptés |
-| `reverse mapping checking getaddrinfo ... POSSIBLE BREAK-IN ATTEMPT` | avertissement DNS sans nom d'utilisateur |
+| `pam_unix(sshd:auth): authentication failure`, `check pass; user unknown` | PAM echoes associated with each failure; counting them would duplicate failures. |
+| `input_userauth_request: invalid user ...` | Duplicate of lines already analyzed. |
+| `Received disconnect`, `Connection closed`, `Did not receive identification string` | Connection events, not authentication outcomes. |
+| `PAM N more authentication failures`, `ignoring max retries` | Summary lines that duplicate failures already counted. |
+| `reverse mapping checking getaddrinfo ... POSSIBLE BREAK-IN ATTEMPT` | DNS warning without a username. |
 
-Les lignes `message repeated N times` sont aussi ignorées, ce qui sous-estime légèrement
-le nombre d'échecs.
+Lines matching `message repeated N times` are also ignored, which slightly underestimates the number of failures.
 
-## Référence de la ligne de commande
+## Command-Line Reference
 
-### `main.py` : détection
+### `main.py`: Detection
 
 ```text
 python main.py LOGFILE [options]
 ```
 
-| Option | Rôle | Défaut |
+| Option | Description | Default |
 |---|---|---|
-| `--threshold N` | nombre d'échecs déclenchant une alerte de force brute (et de compromission) | 5 |
-| `--window T` | taille de la fenêtre glissante, en minutes | 10 |
-| `--users K` | nombre de noms d'utilisateurs distincts déclenchant l'alerte d'énumération | 5 |
-| `--year` | année des journaux (absente du format syslog) | 2025 |
-| `--json FICHIER` | exporte les alertes au format JSON (mode lot) | désactivé |
-| `--geo BASE.mmdb` | ajoute le pays de chaque IP aux alertes (voir [Géolocalisation](#géolocalisation-des-adresses-ip)) | désactivé |
-| `--follow` | suit le fichier en continu, alertes en temps réel | désactivé |
-| `--from-start` | avec `--follow` : rejoue d'abord le contenu existant | désactivé |
-| `--poll-interval S` | avec `--follow` : intervalle de scrutation, en secondes | 1.0 |
-| `--alerts-log FICHIER` | avec `--follow` : ajoute chaque alerte à un fichier JSON Lines | désactivé |
+| `--threshold N` | Number of failures required to trigger a brute-force or possible-compromise alert. | 5 |
+| `--window T` | Sliding-window duration, in minutes. | 10 |
+| `--users K` | Number of distinct usernames required to trigger a user-enumeration alert. | 5 |
+| `--year` | Year of the logs (not included in the syslog format). | 2025 |
+| `--json FILE` | Export alerts as JSON (batch mode). | Disabled |
+| `--geo BASE.mmdb` | Add each IP address's country to alerts (see [IP Geolocation](#ip-geolocation)). | Disabled |
+| `--follow` | Continuously monitor the file and display real-time alerts. | Disabled |
+| `--from-start` | With `--follow`: process the existing file contents before monitoring new lines. | Disabled |
+| `--poll-interval S` | With `--follow`: polling interval, in seconds. | 1.0 |
+| `--alerts-log FILE` | With `--follow`: append each alert to a JSON Lines file. | Disabled |
 
-Toutes les entrées sont validées : les nombres doivent être des entiers strictement
-positifs, le fichier de logs doit exister, les fichiers de sortie doivent pointer vers un
-dossier existant. Les combinaisons incohérentes sont refusées avec un message clair
-(`--json` avec `--follow`, `--from-start` ou `--alerts-log` sans `--follow`,
-`--alerts-log` identique au fichier analysé).
+All inputs are validated: numeric values must be strictly positive integers, the log file must exist, and output files must point to an existing directory. Incompatible option combinations are rejected with a clear error message (for example, `--json` with `--follow`, `--from-start` or `--alerts-log` without `--follow`, or `--alerts-log` pointing to the same file being analyzed).
 
-### Autres scripts
+### Other Scripts
 
-| Script | Rôle |
+| Script | Purpose |
 |---|---|
-| `report.py LOGFILE` | génère le rapport Markdown et les graphiques dans `reports/` |
-| `compare.py LOGFILE` | compare les règles fixes à un détecteur IsolationForest |
-| `geo_report.py LOGFILE --geo BASE.mmdb` | répartition géographique des échecs d'authentification |
-| `simulate_attack.py FICHIER` | ajoute de fausses attaques à un fichier de test pour essayer `--follow` |
+| `report.py LOGFILE` | Generates the Markdown report and charts in `reports/`. |
+| `compare.py LOGFILE` | Compares fixed detection rules with an IsolationForest detector. |
+| `geo_report.py LOGFILE --geo BASE.mmdb` | Shows the geographic distribution of authentication failures. |
+| `simulate_attack.py FILE` | Adds simulated attack events to a test file so that `--follow` can be tested. |
 
-## Suivi continu
+## Continuous Monitoring
 
-Avec `--follow`, le fichier est surveillé en continu et chaque alerte s'affiche dès
-qu'elle apparaît (Ctrl+C pour arrêter, un résumé s'affiche alors).
+With `--follow`, the file is monitored continuously and each alert is displayed as soon as it is generated. Press Ctrl+C to stop; a summary is displayed afterward.
 
 ```bash
-# Nouvelles lignes seulement, alertes ajoutées à un fichier JSON Lines
+# Process only new lines and append alerts to a JSON Lines file
 python main.py /var/log/auth.log --follow --alerts-log reports/alerts.jsonl
 
-# Rejouer d'abord l'historique, puis continuer à suivre le fichier
+# Process the existing log first, then continue monitoring it
 python main.py data/OpenSSH_2k.log --follow --from-start
 ```
 
-Fonctionnement :
+How it works:
 
-- Par défaut, le suivi démarre **à la fin du fichier** : seules les lignes futures sont
-  analysées. `--from-start` rejoue d'abord tout le contenu existant.
-- Le fichier est interrogé à intervalle régulier (`--poll-interval`). Cette approche n'a
-  aucune dépendance externe et se comporte de la même façon sous Windows, Linux et macOS.
-- Une ligne écrite à moitié n'est analysée qu'une fois son retour à la ligne arrivé.
-- La **troncature** (`copytruncate`) et la **rotation** du fichier (remplacement par un
-  nouveau fichier) sont détectées.
-- Les détecteurs passent en mode « temps réel » : l'alerte est émise **dès que le seuil
-  est franchi**, sans attendre la fin de l'épisode (qui, sur un flux, peut ne jamais être
-  observée). Une seconde alerte est émise si l'épisode atteint la sévérité `HIGH`, soit au
-  plus deux alertes par épisode.
+- By default, monitoring starts **at the end of the file**: only new lines are analyzed. `--from-start` first processes the existing contents.
+- The file is checked at regular intervals (`--poll-interval`). This approach has no external dependencies and behaves consistently on Windows, Linux, and macOS.
+- A partially written line is analyzed only after its newline character is written.
+- **Truncation** (`copytruncate`) and **log rotation** (replacement with a new file) are detected.
+- Detectors switch to real-time mode: an alert is emitted **as soon as the threshold is crossed**, without waiting for the episode to end (which may never happen in a live stream). A second alert is emitted if the episode reaches `HIGH` severity, so there are at most two alerts per episode.
 
-### Essayer sans toucher aux vrais journaux
+### Try It Without Using Real Logs
 
-Dans un premier terminal :
+In a first terminal:
 
 ```bash
 python main.py data/live_test.log --follow --threshold 3
 ```
 
-Dans un second :
+In a second terminal:
 
 ```bash
 python simulate_attack.py data/live_test.log --count 6 --delay 1
 ```
 
-`simulate_attack.py` ajoute de faux échecs avec l'heure courante. L'adresse simulée par
-défaut (`203.0.113.50`) appartient à la plage réservée à la documentation : elle
-n'appartient à personne.
+`simulate_attack.py` appends fake failures using the current time. Its default simulated IP address (`203.0.113.50`) belongs to a range reserved for documentation and does not belong to a real user.
 
-## Rapport d'analyse
+## Analysis Report
 
 ```bash
 python report.py data/OpenSSH_2k.log
 ```
 
-Le rapport est écrit dans `reports/report.md`, avec ses graphiques au format PNG. Il contient :
+The report is saved to `reports/report.md`, along with PNG charts. It contains:
 
-- un **résumé chiffré** : lignes lues, reconnues et ignorées, adresses IP distinctes,
-  part d'échecs sur des utilisateurs invalides, compte le plus ciblé ;
-- l'**empreinte SHA-256** du fichier analysé et la **date d'analyse**, pour établir
-  l'intégrité de la preuve (le hachage est calculé par blocs de 1 Mio, donc en mémoire
-  constante, même sur un très gros fichier) ;
-- les **alertes classées par sévérité** ;
-- le **top 10 des adresses IP** les plus actives, la **répartition horaire** des
-  tentatives et les **noms d'utilisateurs les plus ciblés** (analyse pandas) ;
-- trois graphiques lisibles (titres, axes étiquetés, unités) ;
-- **trois recommandations de remédiation** argumentées. Les chiffres qui les appuient (par
-  exemple la part de `root` dans les échecs) sont calculés à partir des données, pas écrits
-  en dur.
+- A **numerical summary:** lines read, recognized, and ignored; distinct IP addresses; the proportion of failures involving invalid usernames; and the most targeted account.
+- The **SHA-256 fingerprint** of the analyzed file and the **analysis date**, to help establish evidence integrity. The hash is calculated in 1 MiB blocks, keeping memory usage constant even for very large files.
+- **Alerts grouped by severity.**
+- The **top 10 most active IP addresses**, hourly distribution of attempts, and most frequently targeted usernames (using pandas).
+- Three readable charts with titles, labeled axes, and units.
+- **Three evidence-based remediation recommendations.** Supporting figures (for example, the proportion of failures targeting `root`) are calculated from the data rather than hard-coded.
 
-Les noms d'utilisateurs proviennent des journaux, donc d'un attaquant potentiel : ils sont
-neutralisés avant d'être écrits dans le rapport Markdown.
+Usernames come from the logs and may therefore be controlled by a potential attacker. They are sanitized before being written to the Markdown report.
 
-## Comparaison avec un détecteur statistique
+## Comparison with a Statistical Detector
 
-Les règles fixes dépendent de seuils choisis à la main. `compare.py` les confronte à un
-détecteur **non supervisé** (IsolationForest, scikit-learn) qui apprend à quoi ressemble
-un comportement courant dans le jeu de données et signale les adresses IP atypiques.
+Fixed detection rules rely on manually selected thresholds. `compare.py` compares them with an **unsupervised** detector (IsolationForest from scikit-learn), which learns what typical behavior looks like in the dataset and flags unusual IP addresses.
 
 ```bash
 python compare.py data/OpenSSH_2k.log
 python compare.py data/OpenSSH_2k.log --contamination 0.1
 ```
 
-Chaque adresse IP est résumée par sept caractéristiques : nombre d'échecs, noms
-d'utilisateurs distincts, nombre d'événements, durée d'activité, pic d'échecs par minute,
-part d'échecs sur utilisateurs invalides, présence d'une connexion réussie.
+Each IP address is represented by seven features: number of failures, number of distinct usernames, number of events, activity duration, peak failures per minute, proportion of failures involving invalid usernames, and whether a successful login occurred.
 
-| Option | Rôle | Défaut |
+| Option | Description | Default |
 |---|---|---|
-| `--contamination` | part d'IP supposées atypiques, dans ]0, 0.5] | 0.05 |
-| `--threshold`, `--window`, `--users` | seuils des règles servant de référence | 5, 10, 5 |
-| `--year` | année des journaux | 2025 |
-| `--output-dir` | dossier de sortie | `reports` |
+| `--contamination` | Expected proportion of IP addresses considered anomalous, in ]0, 0.5]. | 0.05 |
+| `--threshold`, `--window`, `--users` | Thresholds used by the fixed rules for comparison. | 5, 10, 5 |
+| `--year` | Year of the logs. | 2025 |
+| `--output-dir` | Output directory. | `reports` |
 
-Le détecteur est reproductible (graine fixe), ne retourne rien en dessous de 20 adresses IP
-(trop peu de données) et ne signale jamais une IP sans échec.
+The detector is reproducible (fixed random seed), returns no results when fewer than 20 IP addresses are available (too little data), and never flags an IP address with no authentication failures.
 
-La comparaison produit `reports/comparison.md` (recouvrement, effet de `contamination`, IP
-signalées par une seule approche) et `reports/comparison.png` :
+The comparison generates `reports/comparison.md` (overlap, effect of `contamination`, and IP addresses flagged by only one approach) and `reports/comparison.png`:
 
-![Règles fixes et IsolationForest](reports/comparison.png)
+![Fixed rules vs. IsolationForest](reports/comparison.png)
 
-**Il n'existe pas de vérité terrain** : les règles servent de référence, pas de vérité.
-Sur `OpenSSH_2k.log` (26 adresses IP profilées), les règles signalent 9 IP et le modèle 2,
-toutes déjà signalées par les règles (précision 1,00, rappel 0,22). Le modèle ne trouve
-rien de nouveau : il suppose que les anomalies sont rares, alors qu'ici plus du tiers des IP
-sont signalées par les règles. Les règles restent l'outil de détection principal ; le modèle
-est surtout utile pour classer les cas les plus extrêmes. L'analyse détaillée est dans
-[`docs/analyse_critique.md`](docs/analyse_critique.md).
+**There is no ground truth:** the fixed rules are used as a reference, not as ground truth. On `OpenSSH_2k.log` (26 profiled IP addresses), the rules flag 9 IP addresses and the model flags 2, both of which were already flagged by the rules (precision 1.00, recall 0.22). The model does not identify anything new: it assumes anomalies are rare, whereas more than one-third of the IP addresses in this dataset are flagged by the rules. The fixed rules therefore remain the primary detection mechanism; the model is mainly useful for ranking the most extreme cases. A detailed analysis is available in [`docs/analyse_critique.md`](docs/analyse_critique.md).
 
-## Géolocalisation des adresses IP
+## IP Geolocation
 
-Les pays sont déterminés **hors ligne** avec une base MaxMind GeoLite2 : aucune requête
-réseau, la base est lue sur le disque.
+Countries are identified **offline** using a MaxMind GeoLite2 database. No network requests are made; the database is read from disk.
 
-**Mise en place.** La base n'est pas incluse dans le dépôt. Créez un compte gratuit sur
-[maxmind.com](https://www.maxmind.com), acceptez le contrat de licence GeoLite, téléchargez
-**GeoLite2 Country** au format **MMDB** et placez le fichier dans `data/geo/` (les fichiers
-`.mmdb` sont ignorés par git). La base **City** fonctionne aussi.
+**Setup.** The database is not included in this repository. Create a free account at [maxmind.com](https://www.maxmind.com), accept the GeoLite license agreement, download **GeoLite2 Country** in **MMDB** format, and place the file in `data/geo/` (`.mmdb` files are ignored by Git). The **City** database also works.
 
 ```bash
 pip install geoip2
@@ -328,185 +266,133 @@ python main.py data/OpenSSH_2k.log --geo data/geo/GeoLite2-Country.mmdb
 python geo_report.py data/OpenSSH_2k.log --geo data/geo/GeoLite2-Country.mmdb
 ```
 
-Avec `--geo`, chaque alerte reçoit un suffixe : le code pays (`[CN]`), `[privée]` pour une
-adresse non routable (jamais cherchée dans la base), ou `[?]` pour une adresse publique
-absente de la base. L'option fonctionne aussi avec `--follow`.
+With `--geo`, each alert receives a suffix: the country code (`[CN]`), `[private]` for a non-routable address (which is never looked up in the database), or `[?]` for a public IP address that is not found in the database. This option also works with `--follow`.
 
 ```text
-[HIGH    ] BRUTE_FORCE         183.62.140.253  10/12 10:54:29 -> 11:04:43  n=286  286 échecs d'authentification (seuil 5 en 10 min)  [CN]
+[HIGH    ] BRUTE_FORCE         183.62.140.253  10/12 10:54:29 -> 11:04:43  n=286  286 authentication failures (threshold: 5 in 10 min)  [CN]
 ```
 
-`geo_report.py` écrit `reports/geo_report.md` (échecs et IP distinctes par pays, top des
-adresses IP) et `reports/geo_countries.png`. Sur `OpenSSH_2k.log`, 519 échecs
-d'authentification proviennent de 10 pays ; la Chine en représente 66 %.
+`geo_report.py` writes `reports/geo_report.md` (authentication failures and distinct IP addresses by country, plus the top IP addresses) and `reports/geo_countries.png`. In the `OpenSSH_2k.log` example, 519 authentication failures originate from 10 countries; China accounts for 66%.
 
-![Origine des échecs d'authentification](reports/geo_countries.png)
+![Geographic origin of authentication failures](reports/geo_countries.png)
 
-À garder en tête : la localisation d'une IP est approximative et indique où l'adresse est
-enregistrée, pas où se trouve l'attaquant. Les VPN, les proxys et les machines compromises
-faussent le pays, et un pays très présent n'est pas une raison de le bloquer en entier.
-Un pays peut aussi cacher une seule adresse très active : sur l'exemple ci-dessus, le Mexique
-(15 % des échecs) correspond à une seule IP.
+Keep in mind that IP geolocation is approximate. It indicates where an IP address is registered, not the attacker's physical location. VPNs, proxies, and compromised machines can distort the country information, and a country with a high number of events should not automatically be blocked in its entirety. A country can also hide a single highly active IP address: in the example above, Mexico accounts for 15% of failures but corresponds to only one IP address.
 
 ## Architecture
 
 ```text
                        ┌──────────────┐
- fichier de logs ───▶  │  LogParser   │  générateur : lit ligne par ligne,
- (lot ou suivi)        │  (regex)     │  compteurs lues / reconnues / ignorées
+ log file ───────────▶ │  LogParser   │  generator: reads line by line,
+ (batch or follow)     │  (regex)     │  tracks read / recognized / ignored lines
                        └──────┬───────┘
-                              │  LogEntry (immuable) + EventType
+                              │  immutable LogEntry + EventType
                               ▼
                        ┌──────────────┐
-                       │ Detection    │  exécute les détecteurs, agrège
-                       │ Engine       │  et trie par sévérité puis par date
+                       │ Detection    │  runs detectors, aggregates alerts,
+                       │ Engine       │  sorts by severity and then by date
                        └──────┬───────┘
         ┌─────────────────────┼─────────────────────┐
         ▼                     ▼                     ▼
- BruteForceDetector  UserEnumerationDetector  CompromiseDetector     (Detector, ABC)
+ BruteForceDetector  UserEnumerationDetector  CompromiseDetector  (Detector, ABC)
         └─────────────────────┬─────────────────────┘
                               ▼
-                           Alert ──▶ affichage · JSON · JSON Lines · rapport · pays
+                           Alert ──▶ display · JSON · JSON Lines · report · country
 ```
 
 ```text
 ssh_guard/
 ├── ssh_guard/
 │   ├── models.py        EventType, LogEntry
-│   ├── parser.py        LogParser : générateur, regex, compteurs
+│   ├── parser.py        LogParser: generator, regex, counters
 │   ├── alerts.py        Severity, Alert
 │   ├── detectors.py     Detector (ABC), StreamingDetector,
 │   │                    BruteForce / UserEnumeration / Compromise
-│   ├── engine.py        DetectionEngine (mode lot et mode flux)
-│   ├── follow.py        suivi d'un fichier en croissance
-│   ├── live.py          traitement et affichage des alertes en temps réel
-│   ├── export.py        export JSON des alertes
-│   ├── analysis.py      statistiques pandas
-│   ├── plots.py         graphiques matplotlib
-│   ├── integrity.py     empreinte SHA-256 par blocs
-│   ├── ml_detector.py   profils par IP et détecteur IsolationForest
-│   ├── comparison.py    comparaison règles fixes / modèle
-│   └── geo.py           géolocalisation GeoLite2 hors ligne
-├── tests/               tests pytest
+│   ├── engine.py        DetectionEngine (batch and streaming modes)
+│   ├── follow.py        monitoring a growing file
+│   ├── live.py          real-time alert processing and display
+│   ├── export.py        JSON alert export
+│   ├── analysis.py      pandas statistics
+│   ├── plots.py         matplotlib charts
+│   ├── integrity.py     block-based SHA-256 fingerprint
+│   ├── ml_detector.py   per-IP profiles and IsolationForest detector
+│   ├── comparison.py    comparison of fixed rules and statistical model
+│   └── geo.py           offline GeoLite2 geolocation
+├── tests/               pytest tests
 ├── docs/
 │   └── analyse_critique.md
-├── reports/             rapports et graphiques générés
-├── data/                journaux à analyser (non versionnés)
-├── main.py              détection (lot et suivi continu)
-├── report.py            rapport d'analyse
-├── compare.py           règles fixes vs IsolationForest
-├── geo_report.py        rapport géographique
-├── simulate_attack.py   fausses attaques pour tester le suivi continu
-├── bandit_report.txt    résultat de l'audit de sécurité
+├── reports/             generated reports and charts
+├── data/                log files to analyze (not version-controlled)
+├── main.py              detection (batch and continuous monitoring)
+├── report.py            analysis report
+├── compare.py           fixed rules vs. IsolationForest
+├── geo_report.py        geographic report
+├── simulate_attack.py   fake events for testing continuous monitoring
+├── bandit_report.txt    security audit results
 ├── bandit_report.json
 ├── pytest.ini
 └── requirements.txt
 ```
 
-## Choix de conception
+## Design Decisions
 
-- **Année manquante.** Le format syslog n'indique pas l'année : 2025 est utilisée par
-  défaut (`--year` pour la changer). Seuls les écarts de temps comptent pour la
-  détection. Limite : des journaux à cheval sur deux années (décembre puis janvier)
-  seraient mal ordonnés.
-- **Mémoire.** La lecture est paresseuse. En mode lot, `DetectionEngine` matérialise et
-  trie seulement les événements reconnus (bien moins nombreux que les lignes brutes), car
-  plusieurs détecteurs doivent les parcourir. En mode flux, rien n'est matérialisé.
-- **Complexité.** Chaque événement entre dans une `deque` puis en sort au plus une fois :
-  le coût de la fenêtre glissante est en O(n), pas quadratique.
-- **Un seul code pour deux modes.** `detect()` est écrit au-dessus de `feed()` : le mode
-  lot et le mode flux partagent exactement la même logique, vérifiée par des tests
-  comparant les deux sur des données aléatoires.
-- **Extensibilité.** Un nouveau détecteur hérite de `Detector` (ou de `StreamingDetector`
-  pour le suivi continu) et s'ajoute à la liste donnée à `DetectionEngine`.
-- **Sévérités.** Le passage de `MEDIUM` à `HIGH` à 3 × le seuil est un choix arbitraire,
-  documenté et facile à modifier.
-- **Alertes valables dans l'ordre chronologique.** Le suivi continu suppose que les lignes
-  arrivent dans l'ordre, ce qui est le cas d'un journal que l'on suit en direct.
+- **Missing year:** The syslog format does not include a year, so 2025 is used by default (`--year` can override it). Detection relies on time differences. A limitation is that logs spanning two calendar years (December followed by January) may be ordered incorrectly.
+- **Memory usage:** Log parsing is lazy. In batch mode, `DetectionEngine` materializes and sorts only recognized events (far fewer than the raw log lines), because multiple detectors need to process them. In streaming mode, events are not materialized.
+- **Complexity:** Each event enters and leaves a `deque` at most once. Sliding-window processing is therefore O(n), not quadratic.
+- **One implementation for two modes:** `detect()` is built on top of `feed()`, so batch and streaming modes share exactly the same detection logic. Tests compare both modes using randomized data.
+- **Extensibility:** A new detector can inherit from `Detector` (or `StreamingDetector` for continuous monitoring) and be added to the list passed to `DetectionEngine`.
+- **Severity levels:** Increasing severity from `MEDIUM` to `HIGH` at 3 × the threshold is an arbitrary choice, documented and easy to change.
+- **Chronological alerts:** Continuous monitoring assumes log entries arrive in chronological order, as they normally do when following a live log file.
 
-## Sécurité de l'outil
+## Tool Security
 
-L'outil analyse des données produites par des attaquants potentiels ; il est donc écrit
-pour ne pas leur faire confiance.
+The tool analyzes data that may have been generated by attackers, so it does not trust log contents.
 
-- Aucun `eval`, `exec` ni `subprocess`, aucun secret ni chemin en dur.
-- Arguments de la ligne de commande validés (types, bornes, existence des fichiers,
-  combinaisons d'options).
-- Adresses IP validées avec le module `ipaddress` ; une ligne dont l'IP ou la date est
-  invalide est comptée comme ignorée.
-- Noms d'utilisateurs neutralisés avant d'être écrits dans le rapport Markdown (un
-  attaquant choisit librement le nom qu'il essaie : HTML, barres verticales, etc.).
-- Lecture avec un encodage tolérant : des octets invalides ne font pas échouer l'analyse.
-- Empreinte SHA-256 du fichier analysé incluse dans le rapport.
+- No `eval`, `exec`, or `subprocess`; no hard-coded secrets or paths.
+- Command-line arguments are validated (types, ranges, file existence, and option combinations).
+- IP addresses are validated with Python's `ipaddress` module. A line with an invalid IP address or date is counted as ignored.
+- Usernames are sanitized before being written to the Markdown report (an attacker can freely choose the username they attempt, including values containing HTML or pipe characters).
+- A tolerant text encoding is used so invalid bytes do not interrupt analysis.
+- The SHA-256 fingerprint of the analyzed file is included in the report.
 
-## Tests et audit
+## Tests and Security Audit
 
 ```bash
 pytest
 ```
 
-Une centaine de tests couvrent l'analyse (un test par type d'événement, lignes mal formées,
-compteurs), chaque détecteur (cas positif, négatif et cas limite autour du seuil), le moteur,
-les modes lot et flux, le suivi de fichier (sans attente réelle : l'attente est simulée et
-déclenche elle-même les écritures), l'export, l'analyse pandas, le détecteur statistique et
-la géolocalisation (avec un faux lecteur : la base MaxMind n'est pas nécessaire aux tests).
+Around one hundred tests cover parsing (one test per event type, malformed lines, and counters), every detector (positive, negative, and threshold-boundary cases), the engine, batch and streaming modes, file monitoring (without real waiting: waiting is simulated and triggers the writes itself), exports, pandas analysis, the statistical detector, and geolocation (using a mock reader, so the MaxMind database is not required for tests).
 
-Sous Windows, deux tests du suivi de fichier sont ignorés : ils renomment ou suppriment un
-fichier ouvert, ce que Windows interdit.
+On Windows, two file-monitoring tests are skipped because they rename or delete an open file, which Windows does not allow.
 
-Audit de sécurité statique avec [bandit](https://bandit.readthedocs.io) :
+Static security analysis with [Bandit](https://bandit.readthedocs.io):
 
 ```bash
 bandit -r ssh_guard main.py report.py compare.py simulate_attack.py geo_report.py \
        -f txt -o bandit_report.txt
 ```
 
-Le résultat est conservé dans `bandit_report.txt` et `bandit_report.json`. Les tests sont
-exclus de l'audit : leurs `assert` déclenchent l'alerte B101, un faux positif propre à
-pytest. Deux alertes B105 (« mot de passe en dur ») portaient sur les étiquettes de
-l'énumération `EventType`, qui contiennent le mot « password » sans être des secrets ; elles
-sont justifiées par un commentaire `# nosec B105` dans `ssh_guard/models.py`.
+The results are saved in `bandit_report.txt` and `bandit_report.json`. Tests are excluded from the audit because their `assert` statements trigger Bandit warning B101, a pytest-related false positive. Two B105 warnings ("hardcoded password") referred to `EventType` labels for user enumeration, which contain the word "password" but are not secrets. These are documented with a `# nosec B105` comment in `ssh_guard/models.py`.
 
-## Limites et pistes d'amélioration
+## Limitations and Future Improvements
 
-Limites connues :
+Known limitations:
 
-- **Attaques lentes.** Une IP qui espace ses tentatives de plus de T minutes passe sous les
-  règles et sous le modèle statistique.
-- **Passerelles NAT.** Plusieurs utilisateurs légitimes derrière une même adresse peuvent
-  déclencher des faux positifs.
-- **Attaques distribuées.** Les règles raisonnent par adresse IP : un botnet qui répartit
-  ses essais sur de nombreuses adresses n'atteint le seuil sur aucune.
-- **Lignes `message repeated N times`** ignorées : léger sous-comptage des échecs.
-- **Suivi continu.** L'état par adresse IP n'expire jamais : il faudrait purger les IP
-  inactives pour un usage de très longue durée. Les lignes doivent arriver dans l'ordre
-  chronologique.
-- **Détecteur statistique.** Il impose le nombre d'IP signalées via `contamination`, ne
-  justifie pas ses décisions, et manque de stabilité sur peu d'adresses IP.
-- **Géolocalisation.** Approximative, sensible aux VPN et proxys, et la base actuelle peut
-  différer de la réalité au moment des faits pour de vieux journaux.
+- **Slow attacks:** An IP address that spaces attempts more than T minutes apart can evade both the fixed rules and the statistical model.
+- **NAT gateways:** Multiple legitimate users behind the same IP address may trigger false positives.
+- **Distributed attacks:** The rules operate per IP address. A botnet distributing attempts across many addresses may never reach the threshold on any single IP.
+- **`message repeated N times` lines:** These are ignored, resulting in a slight undercount of failures.
+- **Continuous monitoring:** Per-IP state never expires. In long-running deployments, inactive IP states should be purged. Log entries must arrive in chronological order.
+- **Statistical detector:** It requires the expected proportion of flagged IPs to be set through `contamination`, does not explain its decisions, and may be unstable with few IP addresses.
+- **Geolocation:** It is approximate, affected by VPNs and proxies, and the current database may not reflect the actual location at the time older logs were recorded.
 
-Pistes d'amélioration : seuils adaptatifs ou par sous-réseau, alertes par e-mail ou
-webhook, blocage automatique (via un pare-feu) à partir des alertes `HIGH`, purge des états
-inactifs, détection d'attaques distribuées par regroupement de sous-réseaux, support
-d'autres formats de journaux.
+Potential improvements include adaptive or subnet-based thresholds, email or webhook alerts, automatic blocking through a firewall based on `HIGH` alerts, cleanup of inactive states, detection of distributed attacks by grouping subnets, and support for additional log formats.
 
-L'analyse critique complète (choix des seuils, faux positifs et négatifs, limites) est dans
-[`docs/analyse_critique.md`](docs/analyse_critique.md).
+The full critical analysis (threshold choices, false positives and negatives, and limitations) is available in [`docs/analyse_critique.md`](docs/analyse_critique.md).
 
-## Données, vie privée et licences
+## Data, Privacy, and Licenses
 
-- **Usage défensif.** L'outil analyse des données existantes ; il n'émet aucune requête
-  réseau et ne contient aucun code offensif.
-- **Journaux.** Les adresses IP et les noms d'utilisateurs présents dans des journaux réels
-  peuvent constituer des données personnelles : ne publiez pas vos propres journaux. Les
-  fichiers `.log` du dossier `data/` sont exclus du dépôt.
-- **Loghub.** Les journaux de démonstration proviennent du dépôt public
-  [Loghub](https://github.com/logpai/loghub) ; consultez-le pour ses conditions
-  d'utilisation.
-- **GeoLite2.** La base MaxMind n'est pas redistribuée avec ce dépôt. Elle est soumise au
-  contrat de licence GeoLite de MaxMind, que vous acceptez en créant votre compte. Ce
-  produit inclut des données GeoLite2 créées par MaxMind, disponibles sur
-  <https://www.maxmind.com>.
-- **Licence du code.** À préciser par l'auteur du dépôt (par exemple MIT) en ajoutant un
-  fichier `LICENSE`.
+- **Defensive use:** The tool analyzes existing data. It makes no network requests and contains no offensive code.
+- **Logs:** IP addresses and usernames in real logs may be personal data. Do not publish your own logs. `.log` files in the `data/` directory are excluded from the repository.
+- **Loghub:** Demonstration logs come from the public [Loghub repository](https://github.com/logpai/loghub). Refer to that repository for its terms of use.
+- **GeoLite2:** The MaxMind database is not redistributed with this repository. It is subject to MaxMind's GeoLite license agreement, which you accept when creating your account. This product includes GeoLite2 data created by MaxMind, available at <https://www.maxmind.com>.
+- **Code license:** The repository author should specify a license (for example, MIT) by adding a `LICENSE` file.
